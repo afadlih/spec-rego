@@ -49,3 +49,19 @@ test('an empty body is a parse error', () => {
   assert.throws(() => run('x := [v | ]'), (err) => err.code === 'rego_parse_error');
   assert.throws(() => run('x := [v | v := 1;]'), (err) => err.code === 'rego_parse_error');
 });
+
+test('safety reordering binds before use, in and around the comprehension', () => {
+  assert.deepEqual(bindings('x := [v | v > 1; v = input.a[_]]'), [{ x: [2, 2] }]);
+  assert.deepEqual(bindings('x := [v | some v; v > 1; v = input.a[_]]'), [{ x: [2, 2] }]);
+  assert.deepEqual(bindings('x := [v | v = y; y = input.a[_]]'), [{ x: [1, 2, 2] }]);
+  assert.deepEqual(bindings('y := [v | v := x]; x = 2'), [{ x: 2, y: [2] }]);
+  assert.deepEqual(bindings('x := [v | [w | w := v] == [1]; v = input.a[_]]'), [{ x: [1] }]);
+  assert.deepEqual(bindings('x := [k | v := input.o[k]]'), [{ x: ['a', 'b'] }]);
+});
+
+test('a capture before its declaration, and a negation variable, are unsafe unbound', () => {
+  assert.deepEqual(bindings('v := 9; x := [v | v > 1; v := input.a[_]]'), [{ v: 9, x: [1, 2, 2] }]);
+  for (const query of ['x := [v | v > 1; v := input.a[_]]', 'x := [v | some v; not input.o[v]]']) {
+    assert.throws(() => run(query), (err) => err.code === 'rego_unsafe_var_error' && err.message === 'var v is unsafe', query);
+  }
+});
